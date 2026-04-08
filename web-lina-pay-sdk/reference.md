@@ -1,6 +1,6 @@
 # Referência de tipagens — @lina-openx/web-lina-pay-sdk
 
-Documento de apoio ao **README.md** e ao skill `web-lina-pay-sdk`. Consolida tipos citados na documentação do SDK e os **exportados publicamente** via `src/types/index.ts` e `src/index.ts`. Ajustes finos podem existir no código-fonte (`src/types/*.ts`).
+Documento de apoio ao **README.md** e ao skill `web-lina-pay-sdk`. Consolida tipos citados na documentação do SDK e os **exportados publicamente** via `src/types/index.ts` e `src/index.ts`. Fluxos **§4 `createPaymentRequest` / §5 `getPaymentRequest`** e a seção **Tipos principais** do README devem bater com este arquivo; ajustes finos podem existir no código-fonte (`src/types/*.ts`).
 
 ## Índice
 
@@ -303,7 +303,7 @@ interface CreatePaymentResponse {
 
 ### `PaymentRequestCreated`
 
-Retorno de **`createPaymentRequest`** (resposta mínima do `POST` de solicitação). Exportado pelo pacote.
+Retorno de **`createPaymentRequest`** (resposta mínima do `POST` de solicitação). Exportado pelo pacote. Documentado no README §4 como `Promise<PaymentRequestCreated>` com `id` (usar em **`getPaymentRequest`**) e `redirectUri`.
 
 ```typescript
 interface PaymentRequestCreated {
@@ -338,6 +338,45 @@ function getPaymentRequest(
 
 - **`credentials`**: `LinaPayCredentials` (mesmo padrão dos demais métodos).
 - **`id`**: identificador da solicitação — em geral o `id` retornado por **`createPaymentRequest`** (`PaymentRequestCreated.id`).
+
+### Retorno — tabela de campos (espelha README §5)
+
+O SDK devolve apenas o objeto `data` da API (sem envelope `message` / `type`):
+
+| Campo | Tipo | Descrição |
+|--------|------|-----------|
+| `id` | `string` | Identificador da solicitação |
+| `createDateTime` | `string` | ISO 8601 |
+| `lastChangedDateTime` | `string` | ISO 8601 |
+| `externalComment` | `string \| null` | |
+| `externalId` | `string \| null` | |
+| `cpfCnpj` | `string \| null` | |
+| `redirectUri` | `string` | |
+| `tenantId` | `string` | |
+| `consentId` | `string \| null` | |
+| `value` | `number` | |
+| `status` | `string` | |
+| `creditor` | objeto | `name`, `personType`, `cpfCnpj`, contas, `accountPixKey`, etc. |
+| `debitor` | objeto | `accountNumber`, `accountIssuer`, `accountIspb`, `accountType` |
+| `type` | `string \| null` | |
+| `payments` | `PaymentRequestPaymentItem[]` | Itens/parcelas (`id`, `dueDate`, `status`, `txId`, etc.) |
+| `requestExpiresAt` | `string \| null` | Opcional |
+| `businessCnpj` | `string \| null` | Opcional |
+
+**Nota (README §5):** em runtime as datas vêm como **string** (JSON da API), não como `Date`.
+
+### Exemplo encadeado (README §5)
+
+```typescript
+import {
+  createPaymentRequest,
+  getPaymentRequest,
+  type PaymentRequestData,
+} from '@lina-openx/web-lina-pay-sdk'
+
+const created = await createPaymentRequest(credentials, payload)
+const details: PaymentRequestData = await getPaymentRequest(credentials, created.id)
+```
 
 ### `PaymentRequestPaymentItem`
 
@@ -413,7 +452,7 @@ interface GetPaymentRequestResponse {
 
 ## Solicitação de pagamento — DTO (`CreatePaymentRequestDTO`)
 
-Payload do método **`createPaymentRequest`**. O README descreve validação Zod em `src/utils/payment.utils.ts` (incluindo necessidade de chave `schedule`, podendo ser `{}`).
+Payload do método **`createPaymentRequest`** (README §4: parâmetros `credentials` + `CreatePaymentRequestDTO`). O README descreve validação Zod em `src/utils/payment.utils.ts` (incluindo necessidade de chave `schedule`, podendo ser `{}`).
 
 ```typescript
 interface CreatePaymentRequestDTO {
@@ -688,4 +727,4 @@ Conforme `src/types/index.ts` (trecho relevante a payment request / consulta):
 
 ## Manutenção
 
-Ao atualizar o **README.md**, revise este arquivo e o **SKILL.md** para manter exemplos, nomes de tipos e fluxos alinhados.
+Ao atualizar o **README.md** (em especial §4 `createPaymentRequest`, §5 `getPaymentRequest` e **Tipos principais**), revise este arquivo e o **SKILL.md** para manter parâmetros, retornos, tabelas e nomes de tipos alinhados.
