@@ -9,10 +9,11 @@ Documento de apoio ao **README.md** e ao skill `web-lina-pay-sdk`. Consolida tip
 3. [Erros](#erros)
 4. [Consentimento (`consent.types`)](#consentimento-consenttypes)
 5. [Pagamento — OAuth e resposta (`payment.types`)](#pagamento--oauth-e-resposta-paymenttypes)
-6. [Solicitação de pagamento — DTO (`CreatePaymentRequestDTO`)](#solicitação-de-pagamento--dto-createpaymentrequestdto)
-7. [Participantes (`participants.types`)](#participantes-participantstypes)
-8. [Enrollment (`enrollment.types`)](#enrollment-enrollmenttypes)
-9. [Aliases de export do pacote](#aliases-de-export-do-pacote)
+6. [Consulta de solicitação (`getPaymentRequest`)](#consulta-de-solicitação-getpaymentrequest)
+7. [Solicitação de pagamento — DTO (`CreatePaymentRequestDTO`)](#solicitação-de-pagamento--dto-createpaymentrequestdto)
+8. [Participantes (`participants.types`)](#participantes-participantstypes)
+9. [Enrollment (`enrollment.types`)](#enrollment-enrollmenttypes)
+10. [Aliases de export do pacote](#aliases-de-export-do-pacote)
 
 ---
 
@@ -300,14 +301,111 @@ interface CreatePaymentResponse {
 }
 ```
 
+### `PaymentRequestCreated`
+
+Retorno de **`createPaymentRequest`** (resposta mínima do `POST` de solicitação). Exportado pelo pacote.
+
+```typescript
+interface PaymentRequestCreated {
+  id: string
+  redirectUri: string
+}
+```
+
+Assinatura de **`createPaymentRequest`**:
+
+```typescript
+function createPaymentRequest(
+  credentials: LinaPayCredentials,
+  payload: CreatePaymentRequestDTO,
+): Promise<PaymentRequestCreated>
+```
+
+---
+
+## Consulta de solicitação (`getPaymentRequest`)
+
+Método público exportado em `src/index.ts`, implementado em `src/controllers/payment.controller.ts`. O serviço `getPaymentRequestService` em `src/services/payment.service.ts` executa `GET` em `{apiBaseUrl}{ENDPOINTS.PAYMENTS_REQUEST}/requests/{id}` com `Authorization: Bearer`.
+
+### Assinatura
+
+```typescript
+function getPaymentRequest(
+  credentials: LinaPayCredentials,
+  id: string,
+): Promise<PaymentRequestData>
+```
+
+- **`credentials`**: `LinaPayCredentials` (mesmo padrão dos demais métodos).
+- **`id`**: identificador da solicitação — em geral o `id` retornado por **`createPaymentRequest`** (`PaymentRequestCreated.id`).
+
+### `PaymentRequestPaymentItem`
+
+Elementos do array `payments` em **`PaymentRequestData`**. Exportado pelo pacote.
+
+```typescript
+interface PaymentRequestPaymentItem {
+  id: string
+  endToEndId?: string | null
+  dueDate: string
+  externalComment: string | null
+  txId: string | null
+  externalPaymentId: string | null
+  status: string
+  rejectionReason: string | null
+  rejectionReasonDetail: string | null
+}
+```
+
 ### `PaymentRequestData`
 
-Retorno de **`createPaymentRequest`**:
+Retorno de **`getPaymentRequest`** (corpo `data` após unwrap do envelope da API). Datas em **string ISO 8601**, como no JSON. Exportado pelo pacote.
 
 ```typescript
 interface PaymentRequestData {
-  redirectUri: string
   id: string
+  createDateTime: string
+  lastChangedDateTime: string
+  externalComment: string | null
+  externalId: string | null
+  cpfCnpj: string | null
+  redirectUri: string
+  tenantId: string
+  consentId: string | null
+  value: number
+  status: string
+  creditor: {
+    name: string
+    personType: string
+    cpfCnpj: string
+    accountNumber: string
+    accountIssuer: string
+    accountPixKey: string | null
+    accountIspb: string
+    accountType: string
+  }
+  debitor: {
+    accountNumber: string
+    accountIssuer: string
+    accountIspb: string
+    accountType: string
+  }
+  type: string | null
+  payments: PaymentRequestPaymentItem[]
+  requestExpiresAt?: string | null
+  businessCnpj?: string | null
+}
+```
+
+### Tipos internos (não reexportados em `src/types/index.ts`)
+
+Envelope bruto da API para o `GET` (o SDK devolve apenas `data`):
+
+```typescript
+interface GetPaymentRequestResponse {
+  data: PaymentRequestData
+  message: string
+  type: 'success' | 'error'
 }
 ```
 
@@ -576,10 +674,13 @@ type CreatePaymentWithEnrollmentResponse = CreateConsentResponse
 
 ## Aliases de export do pacote
 
-Conforme `src/types/index.ts`:
+Conforme `src/types/index.ts` (trecho relevante a payment request / consulta):
 
 | Nome exportado | Origem |
 |----------------|--------|
+| `PaymentRequestCreated` | `payment.types` (retorno de `createPaymentRequest`) |
+| `PaymentRequestData` | `payment.types` (retorno de `getPaymentRequest`) |
+| `PaymentRequestPaymentItem` | `payment.types` (itens de `PaymentRequestData.payments`) |
 | `CreatePaymentWithEnrollmentResponse` | `CreateConsentResponse` (enrollment.types) |
 | `Enrollment` | `EnrollmentUserResponseDto` |
 
