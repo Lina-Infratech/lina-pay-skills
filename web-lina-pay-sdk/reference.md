@@ -1,6 +1,6 @@
 # Referência de tipagens — @lina-openx/web-lina-pay-sdk
 
-Documento de apoio ao **README.md** e ao skill `web-lina-pay-sdk`. Consolida tipos citados na documentação do SDK e os **exportados publicamente** via `src/types/index.ts` e `src/index.ts`. Fluxos **§4 `createPaymentRequest` / §5 `getPaymentRequest`** e a seção **Tipos principais** do README devem bater com este arquivo; ajustes finos podem existir no código-fonte (`src/types/*.ts`).
+Documento de apoio ao **README.md** e ao skill `web-lina-pay-sdk`. Consolida tipos citados na documentação do SDK e os **exportados publicamente** via `src/types/index.ts` e `src/index.ts`. Fluxos **§4 `createPaymentRequest` / §5 `getPaymentRequest` / §12 `createAutomaticPaymentRequest`** e a seção **Tipos principais** do README devem bater com este arquivo; ajustes finos podem existir no código-fonte (`src/types/*.ts`).
 
 ## Índice
 
@@ -13,7 +13,8 @@ Documento de apoio ao **README.md** e ao skill `web-lina-pay-sdk`. Consolida tip
 7. [Solicitação de pagamento — DTO (`CreatePaymentRequestDTO`)](#solicitação-de-pagamento--dto-createpaymentrequestdto)
 8. [Participantes (`participants.types`)](#participantes-participantstypes)
 9. [Enrollment (`enrollment.types`)](#enrollment-enrollmenttypes)
-10. [Aliases de export do pacote](#aliases-de-export-do-pacote)
+10. [Pagamento automático / recorrente (`automatic-payment`)](#pagamento-automático--recorrente-automatic-payment)
+11. [Aliases de export do pacote](#aliases-de-export-do-pacote)
 
 ---
 
@@ -711,15 +712,169 @@ type CreatePaymentWithEnrollmentResponse = CreateConsentResponse
 
 ---
 
+## Pagamento automático / recorrente (`automatic-payment`)
+
+Tipos e validação alinhados a `src/types/automatic-payment.types.ts`, `src/utils/automatic-payment.utils.ts` (Zod), `src/services/automatic-payments.service.ts` e `src/controllers/automatic-payments.controller.ts`. O tipo de entrada **`CreateAutomaticPaymentRequest`** é `z.infer<typeof createAutomaticPaymentRequestSchema>`.
+
+### Visão geral do fluxo público
+
+- **`createAutomaticPaymentRequest(credentials, payload)`** — obtém token (subtenant), valida o payload, `POST` em `${apiBaseUrl}${ENDPOINTS.PAYMENTS_REQUEST}` (mesmo path base que `createPaymentRequest`), devolve **`apiResponse.data`** como **`AutomaticPaymentRequestCreated`**.
+- Falha de validação Zod → `LinaPayError` com mensagem **`Invalid payload`**.
+
+### `CreateAutomaticPaymentRequest` (estrutura lógica inferida do schema)
+
+Campos de topo:
+
+```typescript
+interface CreateAutomaticPaymentRequest {
+  redirectUrl: string
+  details: string
+  recurringConsent: RecurringConsentAutomaticPayment
+  canBeAutomaticallyRevoked?: boolean
+}
+```
+
+### `RecurringConsentAutomaticPayment`
+
+```typescript
+interface RecurringConsentAutomaticPayment {
+  loggedUser: {
+    document: {
+      rel: 'CPF' | 'CNPJ'
+      identification: string
+    }
+  }
+  creditors: Array<{
+    name: string
+    personType: 'PESSOA_NATURAL' | 'PESSOA_JURIDICA'
+    cpfCnpj: string
+  }>
+  additionalInformation?: string
+  debtorAccount?: {
+    ispb: string
+    issuer: string
+    number: string
+    accountType: 'CACC' | 'SLRY' | 'SVGS' | 'TRAN'
+  }
+  recurringConfiguration:
+    | { automatic: AutomaticConfiguration }
+    | { sweeping: SweepingConfiguration }
+}
+```
+
+### `AutomaticConfiguration` (ramo `recurringConfiguration.automatic`)
+
+```typescript
+interface AutomaticConfiguration {
+  contractId: string
+  interval: 'SEMANAL' | 'MENSAL' | 'ANUAL' | 'SEMESTRAL'
+  referenceStartDate: string
+  contractDebtor: {
+    name: string
+    document: {
+      identification: string
+      rel: 'CPF' | 'CNPJ'
+    }
+  }
+  firstPayment?: {
+    type: 'PIX'
+    date: string
+    currency: 'BRL'
+    amount: string
+    remittanceInformation: string
+    creditorAccount: {
+      ispb: string
+      issuer: string
+      number: string
+      accountType: 'CACC' | 'SLRY' | 'SVGS' | 'TRAN'
+    }
+  }
+  paymentConfig?: {
+    amount: string
+    remittanceInformation: string
+    creditorAccount: {
+      ispb: string
+      issuer: string
+      number: string
+      accountType: 'CACC' | 'SLRY' | 'SVGS' | 'TRAN'
+    }
+  }
+  fixedAmount?: string
+  minimumVariableAmount?: string
+  maximumVariableAmount?: string
+  isRetryAccepted?: boolean
+}
+```
+
+### `SweepingConfiguration` (ramo `recurringConfiguration.sweeping`)
+
+`periodicLimits` é uma **union** — exatamente **um** entre `day`, `week`, `month` ou `year`:
+
+```typescript
+type PeriodicLimitsSweeping =
+  | {
+      day: { quantityLimit: number; transactionLimit: string }
+    }
+  | {
+      week: { quantityLimit: number; transactionLimit: string }
+    }
+  | {
+      month: { quantityLimit: number; transactionLimit: string }
+    }
+  | {
+      year: { quantityLimit: number; transactionLimit: string }
+    }
+
+interface SweepingConfiguration {
+  totalAllowedAmount: string
+  transactionLimit: string
+  periodicLimits: PeriodicLimitsSweeping
+  startDateTime: string
+}
+```
+
+### `AutomaticPaymentRequestCreated` (retorno público do SDK)
+
+```typescript
+interface AutomaticPaymentRequestCreated {
+  redirectUrl: string
+  paymentRequestId: string
+}
+```
+
+### `CreateAutomaticPaymentRequestApiResponse` (envelope bruto da API — não exportado pelo `index` do pacote)
+
+Útil para depuração e alinhamento com `automatic-payments.service.ts`:
+
+```typescript
+interface CreateAutomaticPaymentRequestApiResponse {
+  data: AutomaticPaymentRequestCreated
+  message: string
+  type: 'success' | 'error'
+}
+```
+
+### Constante exportada para tipos / testes
+
+- **`createAutomaticPaymentRequestSchema`** — export em `automatic-payment.utils.ts`; usado para `z.infer` em `automatic-payment.types.ts`.
+
+### Função utilitária (não exportada pelo `src/index.ts` do pacote)
+
+- **`validateAutomaticPaymentRequestPayload(payload)`** — valida antes do `fetch`; lança `LinaPayError('Invalid payload')` se o parse Zod falhar.
+
+---
+
 ## Aliases de export do pacote
 
-Conforme `src/types/index.ts` (trecho relevante a payment request / consulta):
+Conforme `src/types/index.ts` (trecho relevante a payment request / consulta e pagamento automático):
 
 | Nome exportado | Origem |
 |----------------|--------|
 | `PaymentRequestCreated` | `payment.types` (retorno de `createPaymentRequest`) |
 | `PaymentRequestData` | `payment.types` (retorno de `getPaymentRequest`) |
 | `PaymentRequestPaymentItem` | `payment.types` (itens de `PaymentRequestData.payments`) |
+| `CreateAutomaticPaymentRequest` | `automatic-payment.types` (inferido do Zod; payload de `createAutomaticPaymentRequest`) |
+| `AutomaticPaymentRequestCreated` | `automatic-payment.types` (retorno de `createAutomaticPaymentRequest`) |
 | `CreatePaymentWithEnrollmentResponse` | `CreateConsentResponse` (enrollment.types) |
 | `Enrollment` | `EnrollmentUserResponseDto` |
 
@@ -727,4 +882,4 @@ Conforme `src/types/index.ts` (trecho relevante a payment request / consulta):
 
 ## Manutenção
 
-Ao atualizar o **README.md** (em especial §4 `createPaymentRequest`, §5 `getPaymentRequest` e **Tipos principais**), revise este arquivo e o **SKILL.md** para manter parâmetros, retornos, tabelas e nomes de tipos alinhados.
+Ao atualizar o **README.md** (em especial §4 `createPaymentRequest`, §5 `getPaymentRequest`, §12 `createAutomaticPaymentRequest` e **Tipos principais**), revise este arquivo e o **SKILL.md** para manter parâmetros, retornos, tabelas e nomes de tipos alinhados.

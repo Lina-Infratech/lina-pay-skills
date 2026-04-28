@@ -27,6 +27,7 @@ Esta Skill orienta a criação de páginas de e-commerce web com integração do
 Use esta Skill quando o usuário pedir:
 
 - integração de checkout/pagamento no front-end com Lina Pay;
+- **pagamento automático / recorrente** (consentimento com `automatic` ou `sweeping` via `createAutomaticPaymentRequest`);
 - criação de páginas de produto, carrinho e checkout em Next.js;
 - padronização de componentes visuais com ShadCN-UI;
 - arquitetura escalável para e-commerce web.
@@ -81,6 +82,7 @@ src/
 4. Centralizar tratamento de erros do SDK e mapear para mensagens de UI.
 5. Criar testes para fluxos críticos:
    - criação da intenção de pagamento;
+   - `createAutomaticPaymentRequest` (payload válido `automatic` ou `sweeping`) e retorno `redirectUrl` / `paymentRequestId`;
    - callback com `getPaymentRequest` (SUCESSO quando `PAGO`, FALHA caso contrário);
    - confirmação e retorno de erro;
    - retry e feedback visual.
@@ -263,6 +265,151 @@ export async function GET(
 
 A página de retorno consome esse JSON (ou equivalente via Server Component) e renderiza UI distinta para `outcome === "SUCESSO"` vs `outcome === "FALHA"`, exibindo os campos de `data` relevantes para o usuário.
 
+---
+
+### 4. Pagamento automático / recorrente — `createAutomaticPaymentRequest(credentials, payload)`
+
+Funcionalidade do módulo **`automatic-payments`** do SDK (`automatic-payments.controller.ts`, `automatic-payments.service.ts`, tipos e Zod em `automatic-payment.types` / `automatic-payment.utils`). Alinhamento detalhado: **`web-lina-pay-sdk/SKILL.md`** (método #12) e **`web-lina-pay-sdk/reference.md`** (§ *Pagamento automático / recorrente*).
+
+**O que faz**
+
+- Cria solicitação de **consentimento recorrente** (configuração **`automatic`** ou **`sweeping`** / varredura).
+- `POST` no mesmo path base que `createPaymentRequest` (`ENDPOINTS.PAYMENTS_REQUEST`); o **corpo** é o DTO de pagamento automático, não o de pagamento avulso.
+- Retorno público: **`AutomaticPaymentRequestCreated`** — `paymentRequestId`, `redirectUrl` (redirecionar o usuário para autorização no portal).
+- Validação Zod no SDK: payload inválido → `LinaPayError` com mensagem **`Invalid payload`**.
+
+**Regras de payload (resumo)**
+
+- `recurringConfiguration`: **exatamente um** ramo — `{ automatic: … }` **ou** `{ sweeping: … }`, nunca os dois.
+- Em **`sweeping`**, `periodicLimits`: **exatamente um** entre `day`, `week`, `month` ou `year` (cada um com `quantityLimit` e `transactionLimit` em **string** onde aplicável).
+- Vários valores monetários e limites vêm como **`string`** (ex.: `amount`, `totalAllowedAmount`, `transactionLimit`) — não misturar com `number` sem checar o schema exportado `createAutomaticPaymentRequestSchema` no pacote.
+
+**Após o redirect**
+
+- Guardar `paymentRequestId` (sessão ou estado) e, na rota de callback white-label, reutilizar **`getPaymentRequest(credentials, paymentRequestId)`** e a mesma regra de UI **SUCESSO** / **FALHA** com base em `payments[].status === "PAGO"` (como no passo 3).
+
+**Exemplo — ramo `automatic` (PIX recorrente simplificado)**
+
+Chamada no **servidor** (Server Action ou Route Handler), com credenciais em `process.env`:
+
+```typescript
+import { createAutomaticPaymentRequest } from "@lina-openx/web-lina-pay-sdk";
+
+const credentials = {
+  subtenantId: process.env.LINA_SUBTENANT_ID!,
+  subtenantSecret: process.env.LINA_SUBTENANT_SECRET!,
+};
+
+const created = await createAutomaticPaymentRequest(credentials, {
+  redirectUrl: "https://sua-loja.example/checkout/automatic/retorno",
+  details: "Assinatura mensal — plano básico",
+  canBeAutomaticallyRevoked: true,
+  recurringConsent: {
+    loggedUser: {
+      document: { rel: "CPF", identification: "12345678909" },
+    },
+    creditors: [
+      {
+        name: "Comércio Exemplo LTDA",
+        personType: "PESSOA_JURIDICA",
+        cpfCnpj: "50685362000159",
+      },
+    ],
+    debtorAccount: {
+      ispb: "99999004",
+      issuer: "0001",
+      number: "12345678",
+      accountType: "CACC",
+    },
+    recurringConfiguration: {
+      automatic: {
+        contractId: "CTR-ASSIN-2026-001",
+        interval: "MENSAL",
+        referenceStartDate: "2026-05-01",
+        contractDebtor: {
+          name: "Maria Souza",
+          document: { identification: "12345678909", rel: "CPF" },
+        },
+        firstPayment: {
+          type: "PIX",
+          date: "2026-05-01",
+          currency: "BRL",
+          amount: "49.90",
+          remittanceInformation: "Primeira mensalidade",
+          creditorAccount: {
+            ispb: "99999004",
+            issuer: "0001",
+            number: "11188222",
+            accountType: "SVGS",
+          },
+        },
+        paymentConfig: {
+          amount: "49.90",
+          remittanceInformation: "Mensalidade recorrente",
+          creditorAccount: {
+            ispb: "99999004",
+            issuer: "0001",
+            number: "11188222",
+            accountType: "SVGS",
+          },
+        },
+      },
+    },
+  },
+});
+
+// Redirecionar o browser para created.redirectUrl
+// Persistir created.paymentRequestId para o callback + getPaymentRequest
+```
+
+**Exemplo — ramo `sweeping` (limites periódicos mensais)**
+
+```typescript
+import { createAutomaticPaymentRequest } from "@lina-openx/web-lina-pay-sdk";
+
+const created = await createAutomaticPaymentRequest(
+  {
+    subtenantId: process.env.LINA_SUBTENANT_ID!,
+    subtenantSecret: process.env.LINA_SUBTENANT_SECRET!,
+  },
+  {
+    redirectUrl: "https://sua-loja.example/checkout/sweeping/retorno",
+    details: "Varredura de saldo com teto mensal",
+    recurringConsent: {
+      loggedUser: {
+        document: { rel: "CPF", identification: "12345678909" },
+      },
+      creditors: [
+        {
+          name: "Recebedor SA",
+          personType: "PESSOA_JURIDICA",
+          cpfCnpj: "50685362000159",
+        },
+      ],
+      recurringConfiguration: {
+        sweeping: {
+          totalAllowedAmount: "5000.00",
+          transactionLimit: "500.00",
+          periodicLimits: {
+            month: {
+              quantityLimit: 12,
+              transactionLimit: "500.00",
+            },
+          },
+          startDateTime: "2026-05-01T08:00:00.000Z",
+        },
+      },
+    },
+  }
+);
+```
+
+**Organização no Next.js (white-label)**
+
+- Rotas dedicadas, por exemplo `app/(store)/checkout/automatic/page.tsx` (formulário + disparo via Server Action) e `app/(store)/checkout/automatic/retorno/page.tsx` (callback + `getPaymentRequest`).
+- Feature slice `src/features/checkout/automatic/` ou `src/lib/lina-pay/automatic-payment.mapper.ts` para montar o `CreateAutomaticPaymentRequest` a partir do domínio da loja, mantendo o componente de UI só com dados já validados.
+- UI ShadCN: explicar ao usuário recorrência vs pagamento único (`Alert`, `Checkbox` para aceite, resumo do contrato e limites em `Card`).
+
 ## Boas Práticas de UI/UX (ShadCN-UI)
 
 - Usar componentes acessíveis (`Button`, `Input`, `Form`, `Dialog`, `Alert`).
@@ -294,7 +441,8 @@ Quando esta Skill for acionada, seguir este fluxo:
 4. Construir interface com ShadCN-UI.
 5. Garantir tratamento de estado, erro, loading e sucesso.
 6. Implementar rota de callback com `getPaymentRequest`, regra SUCESSO/`PAGO` vs FALHA e UI ShadCN-UI.
-7. Sugerir testes e checklist de validação final.
+7. Quando houver recorrência: `createAutomaticPaymentRequest` (ramo `automatic` ou `sweeping`), callback com `paymentRequestId` + `getPaymentRequest`, textos legais e limites claros na UI.
+8. Sugerir testes e checklist de validação final.
 
 ## Referência
 
@@ -302,3 +450,4 @@ Quando esta Skill for acionada, seguir este fluxo:
   [https://www.npmjs.com/package/@lina-openx/web-lina-pay-sdk](https://www.npmjs.com/package/@lina-openx/web-lina-pay-sdk)
 - Recomendação de skill:
   [https://github.com/Lina-Infratech/lina-pay-skills/blob/main/web-lina-pay-sdk/SKILL.md](https://github.com/Lina-Infratech/lina-pay-skills/blob/main/web-lina-pay-sdk/SKILL.md)
+- Tipagem e unions completas de pagamento automático: `web-lina-pay-sdk/reference.md` (§ *Pagamento automático / recorrente*).
