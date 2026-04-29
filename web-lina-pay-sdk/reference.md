@@ -1,6 +1,6 @@
 # Referência de tipagens — @lina-openx/web-lina-pay-sdk
 
-Documento de apoio ao **README.md** e ao skill `web-lina-pay-sdk`. Consolida tipos citados na documentação do SDK e os **exportados publicamente** via `src/types/index.ts` e `src/index.ts`. Fluxos **§4 `createPaymentRequest` / §5 `getPaymentRequest` / §12 `createAutomaticPaymentRequest`** e a seção **Tipos principais** do README devem bater com este arquivo; ajustes finos podem existir no código-fonte (`src/types/*.ts`).
+Documento de apoio ao **README.md** e ao skill `web-lina-pay-sdk`. Consolida tipos citados na documentação do SDK e os **exportados publicamente** via `src/types/index.ts` e `src/index.ts`. Fluxos **§4 `createPaymentRequest` / §5 `getPaymentRequest` / §12 `createAutomaticPaymentRequest` / §13 contas de recebimento** e a seção **Tipos principais** do README devem bater com este arquivo; ajustes finos podem existir no código-fonte (`src/types/*.ts`).
 
 ## Índice
 
@@ -14,7 +14,8 @@ Documento de apoio ao **README.md** e ao skill `web-lina-pay-sdk`. Consolida tip
 8. [Participantes (`participants.types`)](#participantes-participantstypes)
 9. [Enrollment (`enrollment.types`)](#enrollment-enrollmenttypes)
 10. [Pagamento automático / recorrente (`automatic-payment`)](#pagamento-automático--recorrente-automatic-payment)
-11. [Aliases de export do pacote](#aliases-de-export-do-pacote)
+11. [Contas de recebimento (`receiving-accounts`)](#contas-de-recebimento-receiving-accounts)
+12. [Aliases de export do pacote](#aliases-de-export-do-pacote)
 
 ---
 
@@ -864,9 +865,109 @@ interface CreateAutomaticPaymentRequestApiResponse {
 
 ---
 
+## Contas de recebimento (`receiving-accounts`)
+
+Tipos em `src/types/receiving-accounts.types.ts`, validação Zod em `src/utils/receiving-accounts.utils.ts`, HTTP em `src/services/receiving-accounts.service.ts`, API pública em `src/controllers/receiving-accounts.controller.ts`. Base de URL: **`apiBaseUrl` + `ENDPOINTS.RECEIVING_ACCOUNTS`** (`/api/v1/sub-tenants-accounts`). O SDK devolve **`data`** desempacotado da resposta JSON (`ReceivingAccount` ou `ReceivingAccount[]` na listagem).
+
+### Visão geral dos métodos públicos
+
+| Método | HTTP | Validação (Zod) | Retorno |
+|--------|------|-----------------|---------|
+| `createReceivingAccount` | `POST …/:subTenantId/receiving-accounts` (corpo = só `account`) | `createReceivingAccountSchema` | `ReceivingAccount` |
+| `listReceivingAccounts` | `GET …/:subTenantId/receiving-accounts` | `listReceivingAccountsRequestSchema` (`subTenantId` apenas) | `ReceivingAccount[]` |
+| `getReceivingAccount` | `GET …/:subTenantId/:accountId` | `receivingAccountByIdRequestSchema` | `ReceivingAccount` |
+| `updateReceivingAccount` | `PATCH …/:subTenantId/:accountId` (corpo = payload completo) | `updateReceivingAccountSchema` | `ReceivingAccount` |
+| `deleteReceivingAccount` | `DELETE …/:subTenantId/:accountId` | `receivingAccountByIdRequestSchema` | `ReceivingAccount` |
+
+Falha de validação → **`LinaPayError('Invalid payload')`**.
+
+### `BaseReceivingAccountDTO`
+
+Campos da conta no corpo de criação; na criação, `accountType` é validado como enum **`CACC` | `SLRY` | `SVGS` | `TRAN`**.
+
+```typescript
+type BaseReceivingAccountDTO = {
+  bankIspb: string
+  agency: string
+  accountNumber: string
+  accountType: string
+  holderName: string
+  holderDocument: string
+}
+```
+
+### `CreateReceivingAccountRequest`
+
+```typescript
+type CreateReceivingAccountRequest = {
+  subTenantId: string
+  account: BaseReceivingAccountDTO
+}
+```
+
+### `UpdateReceivingAccountRequest`
+
+```typescript
+type UpdateReceivingAccountRequest = {
+  subTenantId: string
+  accountId: string
+  account: Partial<BaseReceivingAccountDTO>
+}
+```
+
+### `BaseReceivingAccountRequest`
+
+Usado em **`listReceivingAccounts`** (apenas `subTenantId`) e em **`getReceivingAccount`** / **`deleteReceivingAccount`** (`subTenantId` + **`accountId`** obrigatório na validação por id).
+
+```typescript
+type BaseReceivingAccountRequest = {
+  subTenantId: string
+  accountId?: string
+}
+```
+
+### `ReceivingAccount`
+
+Objeto típico retornado após unwrap de `data` (create, get, update, delete).
+
+```typescript
+type ReceivingAccount = {
+  id: string
+  bankIspb: string
+  agency: string
+  accountNumber: string
+  accountType: string
+  holderName: string
+  holderDocument: string
+  createdAt: string
+  updatedAt: string
+}
+```
+
+### `ReceivingAccountApiEnvelope<T>` (interno ao serviço)
+
+Não exportado pelo `types/index` do pacote; usado para tipar a resposta HTTP antes do unwrap:
+
+```typescript
+type ReceivingAccountApiEnvelope<T> = {
+  data: T
+  message: string
+  type: string
+}
+```
+
+### Schemas e funções em `receiving-accounts.utils.ts` (exports do módulo)
+
+- **`createReceivingAccountSchema`**, **`listReceivingAccountsRequestSchema`**, **`receivingAccountByIdRequestSchema`**, **`updateReceivingAccountSchema`**
+- **`validateCreateReceivingAccountRequestPayload`**, **`validateListReceivingAccountsRequestPayload`**, **`validateReceivingAccountByIdRequestPayload`**, **`validateUpdateReceivingAccountRequestPayload`**
+
+*(As funções de validação não são reexportadas em `src/index.ts` do SDK — uso interno dos serviços.)*
+
+---
+
 ## Aliases de export do pacote
 
-Conforme `src/types/index.ts` (trecho relevante a payment request / consulta e pagamento automático):
+Conforme `src/types/index.ts` (payment request, pagamento automático e contas de recebimento):
 
 | Nome exportado | Origem |
 |----------------|--------|
@@ -875,6 +976,11 @@ Conforme `src/types/index.ts` (trecho relevante a payment request / consulta e p
 | `PaymentRequestPaymentItem` | `payment.types` (itens de `PaymentRequestData.payments`) |
 | `CreateAutomaticPaymentRequest` | `automatic-payment.types` (inferido do Zod; payload de `createAutomaticPaymentRequest`) |
 | `AutomaticPaymentRequestCreated` | `automatic-payment.types` (retorno de `createAutomaticPaymentRequest`) |
+| `BaseReceivingAccountDTO` | `receiving-accounts.types` |
+| `CreateReceivingAccountRequest` | `receiving-accounts.types` |
+| `UpdateReceivingAccountRequest` | `receiving-accounts.types` |
+| `BaseReceivingAccountRequest` | `receiving-accounts.types` |
+| `ReceivingAccount` | `receiving-accounts.types` |
 | `CreatePaymentWithEnrollmentResponse` | `CreateConsentResponse` (enrollment.types) |
 | `Enrollment` | `EnrollmentUserResponseDto` |
 
@@ -882,4 +988,4 @@ Conforme `src/types/index.ts` (trecho relevante a payment request / consulta e p
 
 ## Manutenção
 
-Ao atualizar o **README.md** (em especial §4 `createPaymentRequest`, §5 `getPaymentRequest`, §12 `createAutomaticPaymentRequest` e **Tipos principais**), revise este arquivo e o **SKILL.md** para manter parâmetros, retornos, tabelas e nomes de tipos alinhados.
+Ao atualizar o **README.md** (em especial §4 `createPaymentRequest`, §5 `getPaymentRequest`, §12 `createAutomaticPaymentRequest`, §13 contas de recebimento e **Tipos principais**), revise este arquivo e o **SKILL.md** para manter parâmetros, retornos, tabelas e nomes de tipos alinhados.

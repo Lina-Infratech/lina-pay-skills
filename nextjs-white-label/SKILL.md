@@ -28,6 +28,7 @@ Use esta Skill quando o usuário pedir:
 
 - integração de checkout/pagamento no front-end com Lina Pay;
 - **pagamento automático / recorrente** (consentimento com `automatic` ou `sweeping` via `createAutomaticPaymentRequest`);
+- **contas de recebimento** do subtenant (`createReceivingAccount`, `listReceivingAccounts`, `getReceivingAccount`, `updateReceivingAccount`, `deleteReceivingAccount`);
 - criação de páginas de produto, carrinho e checkout em Next.js;
 - padronização de componentes visuais com ShadCN-UI;
 - arquitetura escalável para e-commerce web.
@@ -71,6 +72,7 @@ src/
       client.ts
       mapper.ts
       types.ts
+      receiving-accounts.ts   # CRUD contas de recebimento (opcional)
 ```
 
 ## Boas Práticas de Integração do SDK
@@ -84,6 +86,7 @@ src/
    - criação da intenção de pagamento;
    - `createAutomaticPaymentRequest` (payload válido `automatic` ou `sweeping`) e retorno `redirectUrl` / `paymentRequestId`;
    - callback com `getPaymentRequest` (SUCESSO quando `PAGO`, FALHA caso contrário);
+   - CRUD de contas de recebimento (`list` / `create` / `get` / `update` / `delete`) com payloads válidos e `Invalid payload`;
    - confirmação e retorno de erro;
    - retry e feedback visual.
 
@@ -410,6 +413,109 @@ const created = await createAutomaticPaymentRequest(
 - Feature slice `src/features/checkout/automatic/` ou `src/lib/lina-pay/automatic-payment.mapper.ts` para montar o `CreateAutomaticPaymentRequest` a partir do domínio da loja, mantendo o componente de UI só com dados já validados.
 - UI ShadCN: explicar ao usuário recorrência vs pagamento único (`Alert`, `Checkbox` para aceite, resumo do contrato e limites em `Card`).
 
+---
+
+### 5. Contas de recebimento (`receiving-accounts`)
+
+API do SDK para **CRUD de contas bancárias de recebimento** do subtenant, documentada em **`web-lina-pay-sdk/SKILL.md`** (métodos #13–#17) e **`web-lina-pay-sdk/reference.md`** (§ *Contas de recebimento*).
+
+**Implementação no pacote:** `receiving-accounts.controller.ts`, `receiving-accounts.service.ts`, tipos `receiving-accounts.types.ts`, Zod em `receiving-accounts.utils.ts`.
+
+**HTTP**
+
+- Base: `configure({ apiBaseUrl })` + **`ENDPOINTS.RECEIVING_ACCOUNTS`** → path `/api/v1/sub-tenants-accounts`.
+- O SDK desempacota o campo **`data`** da resposta (`ReceivingAccount` ou `ReceivingAccount[]`).
+- Validação Zod falhou → `LinaPayError` com **`Invalid payload`**.
+
+**Credenciais vs `subTenantId` no payload**
+
+- Todas as chamadas usam **`LinaPayCredentials`** (`subtenantId`, `subtenantSecret`) como **primeiro argumento** — o SDK obtém o Bearer no IAM.
+- O **`subTenantId` dentro do payload** é o segmento de URL `:subTenantId` da API de contas; pode coincidir com `credentials.subtenantId` ou não, conforme o modelo da integração (ver distinção no skill `web-lina-pay-sdk`).
+
+| Função | Resumo |
+|--------|--------|
+| `createReceivingAccount(credentials, payload)` | `POST …/:subTenantId/receiving-accounts` — corpo HTTP só **`account`**. `CreateReceivingAccountRequest` → `ReceivingAccount`. |
+| `listReceivingAccounts(credentials, payload)` | `GET …/:subTenantId/receiving-accounts`. Payload `{ subTenantId }` → `ReceivingAccount[]`. |
+| `getReceivingAccount(credentials, payload)` | `GET …/:subTenantId/:accountId`. Obrigatório **`accountId`**. → `ReceivingAccount`. |
+| `updateReceivingAccount(credentials, payload)` | `PATCH …/:subTenantId/:accountId` — corpo = **payload completo** `UpdateReceivingAccountRequest` (`subTenantId`, `accountId`, `account` parcial). → `ReceivingAccount`. |
+| `deleteReceivingAccount(credentials, payload)` | `DELETE …/:subTenantId/:accountId`. Obrigatório **`accountId`**. → `ReceivingAccount`. |
+
+**Campos de `account` (`BaseReceivingAccountDTO`)**
+
+- `bankIspb`, `agency`, `accountNumber`, `accountType` (`CACC` \| `SLRY` \| `SVGS` \| `TRAN`), `holderName`, `holderDocument`.
+
+**White-label / Next.js**
+
+- Expor apenas via **Route Handlers** ou **Server Actions** (credenciais e operações sensíveis no servidor).
+- Área administrativa: `app/(admin)/settings/receiving-accounts/` com tabela ShadCN (`DataTable`), formulário `Form` + `Dialog` para criar/editar, `AlertDialog` para excluir.
+- Revalidar cache (`revalidatePath` / `revalidateTag`) após mutações.
+
+**Exemplo — listar e criar**
+
+```typescript
+import {
+  configure,
+  listReceivingAccounts,
+  createReceivingAccount,
+} from "@lina-openx/web-lina-pay-sdk";
+
+configure({
+  apiBaseUrl: process.env.LINA_API_BASE_URL!,
+  iamBaseUrl: process.env.LINA_IAM_BASE_URL!,
+});
+
+const credentials = {
+  subtenantId: process.env.LINA_SUBTENANT_ID!,
+  subtenantSecret: process.env.LINA_SUBTENANT_SECRET!,
+};
+
+/** `:subTenantId` na URL da API; em muitos projetos coincide com `credentials.subtenantId` */
+const subTenantId = process.env.LINA_SUBTENANT_ID!;
+
+const accounts = await listReceivingAccounts(credentials, { subTenantId });
+
+const created = await createReceivingAccount(credentials, {
+  subTenantId,
+  account: {
+    bankIspb: "99999004",
+    agency: "0001",
+    accountNumber: "12345678",
+    accountType: "CACC",
+    holderName: "Loja White Label LTDA",
+    holderDocument: "50685362000159",
+  },
+});
+// created.id — usar em get/update/delete
+```
+
+**Exemplo — obter, atualizar e remover**
+
+```typescript
+import {
+  getReceivingAccount,
+  updateReceivingAccount,
+  deleteReceivingAccount,
+} from "@lina-openx/web-lina-pay-sdk";
+
+const accountId = "uuid-da-conta";
+
+const one = await getReceivingAccount(credentials, {
+  subTenantId,
+  accountId,
+});
+
+const updated = await updateReceivingAccount(credentials, {
+  subTenantId,
+  accountId,
+  account: { holderName: "Loja White Label LTDA — Filial SP" },
+});
+
+const removed = await deleteReceivingAccount(credentials, {
+  subTenantId,
+  accountId,
+});
+```
+
 ## Boas Práticas de UI/UX (ShadCN-UI)
 
 - Usar componentes acessíveis (`Button`, `Input`, `Form`, `Dialog`, `Alert`).
@@ -442,7 +548,8 @@ Quando esta Skill for acionada, seguir este fluxo:
 5. Garantir tratamento de estado, erro, loading e sucesso.
 6. Implementar rota de callback com `getPaymentRequest`, regra SUCESSO/`PAGO` vs FALHA e UI ShadCN-UI.
 7. Quando houver recorrência: `createAutomaticPaymentRequest` (ramo `automatic` ou `sweeping`), callback com `paymentRequestId` + `getPaymentRequest`, textos legais e limites claros na UI.
-8. Sugerir testes e checklist de validação final.
+8. Quando houver cadastro de recebimento: CRUD com `createReceivingAccount` / `listReceivingAccounts` / `getReceivingAccount` / `updateReceivingAccount` / `deleteReceivingAccount` no servidor, UI admin com ShadCN e distinção `subTenantId` (URL) vs credenciais IAM.
+9. Sugerir testes e checklist de validação final.
 
 ## Referência
 
@@ -451,3 +558,4 @@ Quando esta Skill for acionada, seguir este fluxo:
 - Recomendação de skill:
   [https://github.com/Lina-Infratech/lina-pay-skills/blob/main/web-lina-pay-sdk/SKILL.md](https://github.com/Lina-Infratech/lina-pay-skills/blob/main/web-lina-pay-sdk/SKILL.md)
 - Tipagem e unions completas de pagamento automático: `web-lina-pay-sdk/reference.md` (§ *Pagamento automático / recorrente*).
+- Contas de recebimento (DTOs, envelopes, schemas): `web-lina-pay-sdk/reference.md` (§ *Contas de recebimento*).
