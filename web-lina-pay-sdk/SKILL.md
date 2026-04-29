@@ -1,6 +1,14 @@
 ---
 name: web-lina-pay-sdk
-description: Documentação e integração do pacote npm @lina-openx/web-lina-pay-sdk (Lina OpenX / Open Finance). Use este skill quando o usuário pedir ajuda com o SDK, exemplos de chamadas aos controllers, payloads, tipos TypeScript, fluxos de consentimento/pagamento/enrollment, participantes, configuração de ambiente, tratamento de erros ou organização do repositório web-lina-pay-sdk. Inclua pagamento automático/recorrente, consentimento recorrente (configuração automática ou varredura/sweeping), createAutomaticPaymentRequest, CreateAutomaticPaymentRequest e AutomaticPaymentRequestCreated quando o assunto for recorrência Open Finance neste SDK. Use também para **contas de recebimento** do subtenant (`sub-tenants-accounts`): createReceivingAccount, listReceivingAccounts, getReceivingAccount, updateReceivingAccount, deleteReceivingAccount, tipos ReceivingAccount / CreateReceivingAccountRequest / UpdateReceivingAccountRequest / BaseReceivingAccountRequest, ENDPOINTS.RECEIVING_ACCOUNTS, ou quando o usuário falar em conta de recebimento, receiving account, ISPB/agência/conta titular no SDK Lina. Use também quando mencionar LinaPay, embedded payment manager, IAM Lina, subtenant, createConsent, createPayment, createPaymentRequest, getPaymentRequest, createAutomaticPaymentRequest, PaymentRequestCreated, PaymentRequestData, enrollment ou FIDO no contexto deste projeto.
+description: >-
+  Documentação e integração do pacote npm @lina-openx/web-lina-pay-sdk (Lina OpenX / Open Finance).
+  Use este skill sempre que o utilizador pedir ajuda com este SDK: exemplos de chamadas, payloads TypeScript,
+  tipos exportados, fluxos de consentimento, payment request, getPaymentRequest, pagamento OAuth, enrollment e FIDO,
+  participantes, configure / ambientes IAM e API, LinaPayError, ou organização do repo web-lina-pay-sdk.
+  Inclua também pagamento automático/recorrente (createAutomaticPaymentRequest, CreateAutomaticPaymentRequest,
+  AutomaticPaymentRequestCreated, sweeping/automatic) e contas de recebimento (createReceivingAccount,
+  listReceivingAccounts, getReceivingAccount, updateReceivingAccount, deleteReceivingAccount, ReceivingAccount,
+  sub-tenants-accounts, RECEIVING_ACCOUNTS). Prefira consultar README.md na raiz e reference.md nesta pasta.
 ---
 
 # Web Lina Pay SDK — skill de documentação
