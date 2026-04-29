@@ -1,6 +1,6 @@
 # Referência de tipagens — @lina-openx/web-lina-pay-sdk
 
-Documento de apoio ao **README.md** e ao skill `web-lina-pay-sdk`. Consolida tipos citados na documentação do SDK e os **exportados publicamente** via `src/types/index.ts` e `src/index.ts`. Fluxos **§4 `createPaymentRequest` / §5 `getPaymentRequest` / §12 `createAutomaticPaymentRequest` / §13 contas de recebimento** e a seção **Tipos principais** do README devem bater com este arquivo; ajustes finos podem existir no código-fonte (`src/types/*.ts`).
+Documento de apoio ao **README.md** e ao skill `web-lina-pay-sdk`. Consolida tipos citados na documentação do SDK e os **exportados publicamente** via `src/types/index.ts` e `src/index.ts`. Fluxos **§4 `createPaymentRequest` / §5 `getPaymentRequest` / §12.1–§12.2 pagamento automático (`createAutomaticPaymentRequest`, `getAutomaticPaymentRequest`, `TokenCredentials`) / §13 contas de recebimento e §13.6–§13.7 identificadores bancários (`getBankIdentifiers`, `getBankIdentifier`, tipos `BankIdentifier`, `GetBankIdentifiersRequest`, `GetBankIdentifierRequest`)** e a seção **Tipos principais** do README devem bater com este arquivo; ajustes finos podem existir no código-fonte (`src/types/*.ts`).
 
 ## Índice
 
@@ -45,7 +45,19 @@ interface LinaPayCredentials {
 }
 ```
 
-Parâmetro `credentials` da maioria dos métodos do SDK.
+Parâmetro `credentials` da **maioria** dos métodos do SDK (consentimento, pagamentos “clássicos”, enrollment, participantes, etc.). Em **contas de recebimento** e **identificadores bancários**, o controller aceita **`LinaPayCredentials | TokenCredentials`** (ver `receiving-accounts.controller.ts`).
+
+### `TokenCredentials` (exportado — uso em **pagamento automático**)
+
+Bearer fornecido pelo integrador; **não** inclui `subtenantId` / `subtenantSecret`. Usado como primeiro argumento de **`createAutomaticPaymentRequest`** e **`getAutomaticPaymentRequest`** quando o access token já foi obtido fora do fluxo IAM deste SDK. O mesmo padrão **`{ access_token }`** é aceite em **`createReceivingAccount`**, **`listReceivingAccounts`**, **`getReceivingAccount`**, **`updateReceivingAccount`**, **`deleteReceivingAccount`**, **`getBankIdentifiers`** e **`getBankIdentifier`** (union no primeiro parâmetro).
+
+```typescript
+interface TokenCredentials {
+  access_token: string
+}
+```
+
+Tipagem mutuamente exclusiva com `LinaPayCredentials` em `src/types/auth.types.ts` (`subtenantId?` / `subtenantSecret?` como `never` em `TokenCredentials` e o inverso em `LinaPayCredentials`).
 
 ### Tipos internos (não exportados pelo `index` do pacote, úteis em diagnóstico)
 
@@ -717,9 +729,23 @@ type CreatePaymentWithEnrollmentResponse = CreateConsentResponse
 
 Tipos e validação alinhados a `src/types/automatic-payment.types.ts`, `src/utils/automatic-payment.utils.ts` (Zod), `src/services/automatic-payments.service.ts` e `src/controllers/automatic-payments.controller.ts`. O tipo de entrada **`CreateAutomaticPaymentRequest`** é `z.infer<typeof createAutomaticPaymentRequestSchema>`.
 
+### Autenticação nos métodos públicos (`credentials`)
+
+Ambos **`createAutomaticPaymentRequest`** e **`getAutomaticPaymentRequest`** aceitam:
+
+```typescript
+type AutomaticPaymentsAuth = LinaPayCredentials | TokenCredentials
+```
+
+- Com **`LinaPayCredentials`**: o controller chama **`getAccessToken`** (IAM `client_credentials`, cache interno em `auth.service.ts`).
+- Com **`TokenCredentials`**: usa **`access_token`** diretamente como Bearer (sem pedido ao IAM neste passo).
+
+Implementação: **`resolveAutomaticPaymentsAccessToken`** em `automatic-payments.controller.ts`.
+
 ### Visão geral do fluxo público
 
-- **`createAutomaticPaymentRequest(credentials, payload)`** — obtém token (subtenant), valida o payload, `POST` em `${apiBaseUrl}${ENDPOINTS.PAYMENTS_REQUEST}` (mesmo path base que `createPaymentRequest`), devolve **`apiResponse.data`** como **`AutomaticPaymentRequestCreated`**.
+- **`createAutomaticPaymentRequest(credentials, payload)`** — resolve o Bearer (IAM ou token direto), valida o payload com Zod, `POST` em `${apiBaseUrl}${ENDPOINTS.PAYMENTS_REQUEST}` com corpo JSON do consentimento recorrente, devolve **`apiResponse.data`** como **`AutomaticPaymentRequestCreated`**.
+- **`getAutomaticPaymentRequest(credentials, payload)`** — resolve o Bearer da mesma forma; valida **`GetAutomaticPaymentRequest`** (`paymentRequestId` não vazio); `GET` em `${apiBaseUrl}${ENDPOINTS.PAYMENTS_REQUEST}/request/${paymentRequestId}`; devolve **`apiResponse.data`** como **`AutomaticPaymentRequest`**.
 - Falha de validação Zod → `LinaPayError` com mensagem **`Invalid payload`**.
 
 ### `CreateAutomaticPaymentRequest` (estrutura lógica inferida do schema)
@@ -843,6 +869,30 @@ interface AutomaticPaymentRequestCreated {
 }
 ```
 
+### `GetAutomaticPaymentRequest` (parâmetro de consulta)
+
+```typescript
+type GetAutomaticPaymentRequest = {
+  paymentRequestId: string
+}
+```
+
+Validado por **`getAutomaticPaymentRequestSchema`** / **`validateGetAutomaticPaymentRequestPayload`** antes do `GET`.
+
+### `AutomaticPaymentRequest` (retorno de `getAutomaticPaymentRequest`)
+
+Objeto **`data`** desempacotado; estrutura grande (status, consentimento, credores, `recurringConfigurationAutomatic` | `Sweeping` | `Vrp`, `automaticPayments[]`, `subTenant`, etc.). Definição completa em **`automatic-payment.types.ts`** (`export type AutomaticPaymentRequest`).
+
+### `GetAutomaticPaymentRequestApiResponse` (envelope bruto da API — não exportado pelo `index` do pacote)
+
+```typescript
+interface GetAutomaticPaymentRequestApiResponse {
+  data: AutomaticPaymentRequest
+  message: string
+  type: 'success' | 'error'
+}
+```
+
 ### `CreateAutomaticPaymentRequestApiResponse` (envelope bruto da API — não exportado pelo `index` do pacote)
 
 Útil para depuração e alinhamento com `automatic-payments.service.ts`:
@@ -855,19 +905,25 @@ interface CreateAutomaticPaymentRequestApiResponse {
 }
 ```
 
-### Constante exportada para tipos / testes
+### Constantes e schemas exportados (`automatic-payment.utils.ts`)
 
-- **`createAutomaticPaymentRequestSchema`** — export em `automatic-payment.utils.ts`; usado para `z.infer` em `automatic-payment.types.ts`.
+- **`createAutomaticPaymentRequestSchema`** — usado para `z.infer` → `CreateAutomaticPaymentRequest` em `automatic-payment.types.ts`.
+- **`getAutomaticPaymentRequestSchema`** — `{ paymentRequestId: string.min(1) }`.
 
-### Função utilitária (não exportada pelo `src/index.ts` do pacote)
+### Funções utilitárias (não reexportadas em `src/index.ts` do pacote)
 
-- **`validateAutomaticPaymentRequestPayload(payload)`** — valida antes do `fetch`; lança `LinaPayError('Invalid payload')` se o parse Zod falhar.
+- **`validateAutomaticPaymentRequestPayload`** — antes do `POST`.
+- **`validateGetAutomaticPaymentRequestPayload`** — antes do `GET`.
+
+Ambas lançam **`LinaPayError('Invalid payload')`** se o parse Zod falhar.
 
 ---
 
 ## Contas de recebimento (`receiving-accounts`)
 
-Tipos em `src/types/receiving-accounts.types.ts`, validação Zod em `src/utils/receiving-accounts.utils.ts`, HTTP em `src/services/receiving-accounts.service.ts`, API pública em `src/controllers/receiving-accounts.controller.ts`. Base de URL: **`apiBaseUrl` + `ENDPOINTS.RECEIVING_ACCOUNTS`** (`/api/v1/sub-tenants-accounts`). O SDK devolve **`data`** desempacotado da resposta JSON (`ReceivingAccount` ou `ReceivingAccount[]` na listagem).
+Tipos em `src/types/receiving-accounts.types.ts`, validação Zod em `src/utils/receiving-accounts.utils.ts`, HTTP em `src/services/receiving-accounts.service.ts`, API pública em `src/controllers/receiving-accounts.controller.ts`. Base de URL: **`apiBaseUrl` + `ENDPOINTS.RECEIVING_ACCOUNTS`** (`/api/v1/sub-tenants-accounts`). O SDK devolve **`data`** desempacotado da resposta JSON (`ReceivingAccount`, `ReceivingAccount[]`, **`BankIdentifier`** ou **`BankIdentifier[]`**, conforme o método).
+
+**Credenciais:** todos os métodos públicos desta área usam **`credentials: LinaPayCredentials | TokenCredentials`** (token IAM ou Bearer direto), com a mesma resolução de Bearer que nos outros controllers (`access_token` presente vs `getAccessToken`).
 
 ### Visão geral dos métodos públicos
 
@@ -878,8 +934,45 @@ Tipos em `src/types/receiving-accounts.types.ts`, validação Zod em `src/utils/
 | `getReceivingAccount` | `GET …/:subTenantId/:accountId` | `receivingAccountByIdRequestSchema` | `ReceivingAccount` |
 | `updateReceivingAccount` | `PATCH …/:subTenantId/:accountId` (corpo = payload completo) | `updateReceivingAccountSchema` | `ReceivingAccount` |
 | `deleteReceivingAccount` | `DELETE …/:subTenantId/:accountId` | `receivingAccountByIdRequestSchema` | `ReceivingAccount` |
+| `getBankIdentifiers` | `GET …/bank-identifiers` + query opcional `search`, `limit` | `getBankIdentifiersRequestSchema` | `BankIdentifier[]` |
+| `getBankIdentifier` | `GET …/bank-identifiers/:bankIspb` (sem corpo) | `getBankIdentifierRequestSchema` (`bankIspb` string não vazia) | `BankIdentifier` |
 
 Falha de validação → **`LinaPayError('Invalid payload')`**.
+
+### Identificadores bancários (ISPB / nome)
+
+Endpoints **sem** `:subTenantId` no path (globais sob `RECEIVING_ACCOUNTS`):
+
+- **`getBankIdentifiers(credentials, payload)`** — lista bancos; `payload` pode ser `{}` ou incluir **`search`** e **`limit`** (strings opcionais). Apenas valores não vazios são acrescentados à query string.
+- **`getBankIdentifier(credentials, payload)`** — um banco pelo **`bankIspb`** na URL (`encodeURIComponent` no serviço).
+
+### `GetBankIdentifiersRequest`
+
+```typescript
+type GetBankIdentifiersRequest = {
+  search?: string
+  limit?: string
+}
+```
+
+### `GetBankIdentifierRequest`
+
+```typescript
+type GetBankIdentifierRequest = {
+  bankIspb: string
+}
+```
+
+### `BankIdentifier`
+
+Objeto em `data` para os dois métodos acima (alinhado a `receiving-accounts.types.ts`).
+
+```typescript
+type BankIdentifier = {
+  name: string
+  ispb: string
+}
+```
 
 ### `BaseReceivingAccountDTO`
 
@@ -958,8 +1051,8 @@ type ReceivingAccountApiEnvelope<T> = {
 
 ### Schemas e funções em `receiving-accounts.utils.ts` (exports do módulo)
 
-- **`createReceivingAccountSchema`**, **`listReceivingAccountsRequestSchema`**, **`receivingAccountByIdRequestSchema`**, **`updateReceivingAccountSchema`**
-- **`validateCreateReceivingAccountRequestPayload`**, **`validateListReceivingAccountsRequestPayload`**, **`validateReceivingAccountByIdRequestPayload`**, **`validateUpdateReceivingAccountRequestPayload`**
+- **`createReceivingAccountSchema`**, **`listReceivingAccountsRequestSchema`**, **`receivingAccountByIdRequestSchema`**, **`updateReceivingAccountSchema`**, **`getBankIdentifiersRequestSchema`**, **`getBankIdentifierRequestSchema`**
+- **`validateCreateReceivingAccountRequestPayload`**, **`validateListReceivingAccountsRequestPayload`**, **`validateReceivingAccountByIdRequestPayload`**, **`validateUpdateReceivingAccountRequestPayload`**, **`validateGetBankIdentifiersRequestPayload`**, **`validateGetBankIdentifierRequestPayload`**
 
 *(As funções de validação não são reexportadas em `src/index.ts` do SDK — uso interno dos serviços.)*
 
@@ -967,25 +1060,34 @@ type ReceivingAccountApiEnvelope<T> = {
 
 ## Aliases de export do pacote
 
-Conforme `src/types/index.ts` (payment request, pagamento automático e contas de recebimento):
+Conforme `src/types/index.ts` (auth, payment request, pagamento automático e contas de recebimento):
 
 | Nome exportado | Origem |
 |----------------|--------|
+| `LinaPayCredentials` | `auth.types` |
+| `TokenCredentials` | `auth.types` (Bearer direto; **automatic-payments** e **receiving-accounts** / identificadores bancários no SDK atual) |
 | `PaymentRequestCreated` | `payment.types` (retorno de `createPaymentRequest`) |
 | `PaymentRequestData` | `payment.types` (retorno de `getPaymentRequest`) |
 | `PaymentRequestPaymentItem` | `payment.types` (itens de `PaymentRequestData.payments`) |
 | `CreateAutomaticPaymentRequest` | `automatic-payment.types` (inferido do Zod; payload de `createAutomaticPaymentRequest`) |
 | `AutomaticPaymentRequestCreated` | `automatic-payment.types` (retorno de `createAutomaticPaymentRequest`) |
+| `GetAutomaticPaymentRequest` | `automatic-payment.types` (argumento de `getAutomaticPaymentRequest`) |
+| `AutomaticPaymentRequest` | `automatic-payment.types` (retorno de `getAutomaticPaymentRequest`) |
 | `BaseReceivingAccountDTO` | `receiving-accounts.types` |
 | `CreateReceivingAccountRequest` | `receiving-accounts.types` |
 | `UpdateReceivingAccountRequest` | `receiving-accounts.types` |
 | `BaseReceivingAccountRequest` | `receiving-accounts.types` |
 | `ReceivingAccount` | `receiving-accounts.types` |
+| `BankIdentifier` | `receiving-accounts.types` |
+| `GetBankIdentifiersRequest` | `receiving-accounts.types` |
+| `GetBankIdentifierRequest` | `receiving-accounts.types` |
 | `CreatePaymentWithEnrollmentResponse` | `CreateConsentResponse` (enrollment.types) |
 | `Enrollment` | `EnrollmentUserResponseDto` |
+
+As funções **`getBankIdentifiers`** e **`getBankIdentifier`** são exportadas em **`src/index.ts`** (junto com as demais da API pública do pacote).
 
 ---
 
 ## Manutenção
 
-Ao atualizar o **README.md** (em especial §4 `createPaymentRequest`, §5 `getPaymentRequest`, §12 `createAutomaticPaymentRequest`, §13 contas de recebimento e **Tipos principais**), revise este arquivo e o **SKILL.md** para manter parâmetros, retornos, tabelas e nomes de tipos alinhados.
+Ao atualizar o **README.md** (em especial §4 `createPaymentRequest`, §5 `getPaymentRequest`, §12.1–§12.2 pagamento automático incl. `TokenCredentials`, §13 contas de recebimento, **§13.6–§13.7 identificadores bancários** e **Tipos principais**), revise este arquivo e o **SKILL.md** para manter parâmetros, retornos, tabelas e nomes de tipos alinhados.
