@@ -1,6 +1,6 @@
 # Referência de tipagens — @lina-openx/web-lina-pay-sdk
 
-Documento de apoio ao **README.md** e ao skill `web-lina-pay-sdk`. Consolida tipos citados na documentação do SDK e os **exportados publicamente** via `src/types/index.ts` e `src/index.ts`. Fluxos **§4 `createPaymentRequest` / §5 `getPaymentRequest` / §12.1–§12.2 pagamento automático (`createAutomaticPaymentRequest`, `getAutomaticPaymentRequest`, `TokenCredentials`) / §13 contas de recebimento e §13.6–§13.7 identificadores bancários (`getBankIdentifiers`, `getBankIdentifier`, tipos `BankIdentifier`, `GetBankIdentifiersRequest`, `GetBankIdentifierRequest`)** e a seção **Tipos principais** do README devem bater com este arquivo; ajustes finos podem existir no código-fonte (`src/types/*.ts`).
+Documento de apoio ao **README.md** e ao skill `web-lina-pay-sdk`. Consolida tipos citados na documentação do SDK e os **exportados publicamente** via `src/types/index.ts` e `src/index.ts`. Fluxos **§4 `createPaymentRequest` / §5 `getPaymentRequest` / §12.1–§12.2 pagamento automático (`createAutomaticPaymentRequest`, `getAutomaticPaymentRequest`, `TokenCredentials`) / §13 contas de recebimento e §13.6–§13.7 identificadores bancários (`getBankIdentifiers`, `getBankIdentifier`, tipos `BankIdentifier`, `GetBankIdentifiersRequest`, `GetBankIdentifierRequest`) / §14 jornada otimizada / Linked Journey (`linkedJourney.createOptimizedBinding`, `.getConsentById`, `.getAccountsByUserId`)** e a seção **Tipos principais** do README devem bater com este arquivo; ajustes finos podem existir no código-fonte (`src/types/*.ts`).
 
 ## Índice
 
@@ -15,7 +15,8 @@ Documento de apoio ao **README.md** e ao skill `web-lina-pay-sdk`. Consolida tip
 9. [Enrollment (`enrollment.types`)](#enrollment-enrollmenttypes)
 10. [Pagamento automático / recorrente (`automatic-payment`)](#pagamento-automático--recorrente-automatic-payment)
 11. [Contas de recebimento (`receiving-accounts`)](#contas-de-recebimento-receiving-accounts)
-12. [Aliases de export do pacote](#aliases-de-export-do-pacote)
+12. [Jornada otimizada / Linked Journey (`linked-journey`)](#jornada-otimizada--linked-journey-linked-journey)
+13. [Aliases de export do pacote](#aliases-de-export-do-pacote)
 
 ---
 
@@ -1058,6 +1059,136 @@ type ReceivingAccountApiEnvelope<T> = {
 
 ---
 
+## Jornada otimizada / Linked Journey (`linked-journey`)
+
+Tipos em `src/types/linked-journey.types.ts`, validação Zod em `src/utils/linked-journey.utils.ts`, HTTP em `src/services/linked-journey.service.ts`, API pública em `src/controllers/linked-journey.controller.ts`. Base de URL: **`apiBaseUrl` + `ENDPOINTS.LINKED_JOURNEY`** (`/api/v1/linked-journey`). O SDK devolve **`data`** desempacotado do envelope `LinkedJourneyApiEnvelope<T>` (`{ data, message, type }`).
+
+**Credenciais:** as três funções públicas usam **`credentials: LinaPayCredentials | TokenCredentials`**, com a mesma resolução de Bearer dos demais controllers (`access_token` presente vs `getAccessToken`).
+
+**Export:** diferente de `enrollment.*` (que tem export individual **e** namespace), as funções de Linked Journey **só** existem como propriedades do objeto **`linkedJourney`** exportado em `src/index.ts` — não há `export { createOptimizedBinding, getConsentById, getAccountsByUserId }` solto.
+
+```typescript
+export const linkedJourney = {
+  createOptimizedBinding,
+  getConsentById,
+  getAccountsByUserId,
+}
+```
+
+### Visão geral dos métodos públicos
+
+| Método | HTTP | Validação (Zod) | Retorno |
+|--------|------|-----------------|---------|
+| `linkedJourney.createOptimizedBinding` | `POST …/jsr` | `createLinkedJourneySchema` (mesmo formato de `CreateEnrollmentRequest`, sem `riskSignals`) | `CreateLinkedJourneyResponse` |
+| `linkedJourney.getConsentById` | `GET …/consents/:consentId` (URL-encoded) | `consentIdSchema` (`z.string()`) | `DataLinkConsentData` |
+| `linkedJourney.getAccountsByUserId` | `GET …/accounts/:userId` (URL-encoded) | `userIdSchema` (`z.string()`) | `DataLinkAccountItem[]` |
+
+Falha de validação → **`LinaPayError('Invalid payload')`** (via `validateCreateLinkedJourneyPayload` / `validateConsentIdPayload` / `validateUserIdPayload`).
+
+### `createOptimizedBinding` — coleta automática de IP e risk signals
+
+Igual aos métodos de `enrollment.service.ts`, `createOptimizedBinding` chama **`getClientIp()`** (`src/utils/ip.utils.ts`, `GET https://checkip.amazonaws.com/`, resultado cacheado em memória no módulo) e **`getRiskSignals()`** em paralelo (`Promise.all`), enviando o IP no header **`X-Client-IP`** e os risk signals dentro do corpo (`{ ...payload, riskSignals }`).
+
+```typescript
+function createOptimizedBinding(
+  accessToken: string,
+  payload: Omit<CreateEnrollmentRequest, 'riskSignals'>,
+): Promise<CreateLinkedJourneyResponse>
+```
+
+### `CreateLinkedJourneyResponse` (retorno de `createOptimizedBinding`)
+
+```typescript
+interface CreateLinkedJourneyResponse {
+  id: string
+  consentId?: string | null
+  redirectUrl?: string
+}
+```
+
+### `DataLinkConsentData` (retorno de `getConsentById`)
+
+```typescript
+interface DataLinkConsentData {
+  consentId: string
+  status: string
+  statusUpdateDateTime: string
+  permissions: string[]
+  creationDateTime: string
+  expirationDateTime: string
+  userId?: string
+}
+```
+
+### `DataLinkAccountItem` (elementos do array retornado por `getAccountsByUserId`)
+
+```typescript
+interface DataLinkAccountItem {
+  accountId: string
+  brandName: string
+  brandCnpj?: string
+  companyCnpj: string
+  type: string
+  compeCode: string
+  branchCode: string
+  number: string
+  checkDigit: string
+  status: string
+  balance?: DataLinkAccountBalance
+  details?: DataLinkAccountDetails
+}
+```
+
+### `DataLinkAccountBalance` / `DataLinkAccountDetails` / `DataLinkMoneyAmount`
+
+Subestruturas opcionais de `DataLinkAccountItem`.
+
+```typescript
+interface DataLinkMoneyAmount {
+  amount: string
+  currency: string
+}
+
+interface DataLinkAccountBalance {
+  availableAmount: DataLinkMoneyAmount
+  blockedAmount?: DataLinkMoneyAmount
+  automaticallyInvestedAmount?: DataLinkMoneyAmount
+  date: string
+}
+
+interface DataLinkAccountDetails {
+  type: string
+  subtype: string
+  currency: string
+  brandName: string
+  companyCnpj: string
+  compeCode: string
+  branchCode: string
+  number: string
+  checkDigit: string
+}
+```
+
+### `LinkedJourneyApiEnvelope<T>` (interno ao serviço — não exportado pelo `types/index` do pacote)
+
+```typescript
+interface LinkedJourneyApiEnvelope<T> {
+  data: T
+  message: string
+  type: 'success' | 'error'
+}
+```
+
+### Schemas e funções em `linked-journey.utils.ts` (não reexportadas em `src/index.ts` do pacote)
+
+- **`validateCreateLinkedJourneyPayload`** — antes do `POST …/jsr`; valida o mesmo shape de `CreateEnrollmentRequest.enrollment` (incl. `debtor.accountType: 'CACC' | 'SVGS' | 'TRAN'`, observe que **não** inclui `SLRY` como em outros enums de `accountType`).
+- **`validateConsentIdPayload`** — `consentId` como `z.string()` antes do `GET …/consents/:consentId`.
+- **`validateUserIdPayload`** — `userId` como `z.string()` antes do `GET …/accounts/:userId`.
+
+Todas lançam **`LinaPayError('Invalid payload')`** se o parse Zod falhar.
+
+---
+
 ## Aliases de export do pacote
 
 Conforme `src/types/index.ts` (auth, payment request, pagamento automático e contas de recebimento):
@@ -1083,11 +1214,17 @@ Conforme `src/types/index.ts` (auth, payment request, pagamento automático e co
 | `GetBankIdentifierRequest` | `receiving-accounts.types` |
 | `CreatePaymentWithEnrollmentResponse` | `CreateConsentResponse` (enrollment.types) |
 | `Enrollment` | `EnrollmentUserResponseDto` |
+| `CreateLinkedJourneyResponse` | `linked-journey.types` (retorno de `linkedJourney.createOptimizedBinding`) |
+| `DataLinkConsentData` | `linked-journey.types` (retorno de `linkedJourney.getConsentById`) |
+| `DataLinkAccountItem` | `linked-journey.types` (elementos do array de `linkedJourney.getAccountsByUserId`) |
+| `DataLinkAccountBalance` | `linked-journey.types` |
+| `DataLinkAccountDetails` | `linked-journey.types` |
+| `DataLinkMoneyAmount` | `linked-journey.types` |
 
-As funções **`getBankIdentifiers`** e **`getBankIdentifier`** são exportadas em **`src/index.ts`** (junto com as demais da API pública do pacote).
+As funções **`getBankIdentifiers`** e **`getBankIdentifier`** são exportadas em **`src/index.ts`** (junto com as demais da API pública do pacote). Já **`createOptimizedBinding`**, **`getConsentById`** e **`getAccountsByUserId`** **não** têm export individual — só existem como propriedades do objeto **`linkedJourney`** (mesmo padrão de `automaticPayments` e `receivingAccounts`).
 
 ---
 
 ## Manutenção
 
-Ao atualizar o **README.md** (em especial §4 `createPaymentRequest`, §5 `getPaymentRequest`, §12.1–§12.2 pagamento automático incl. `TokenCredentials`, §13 contas de recebimento, **§13.6–§13.7 identificadores bancários** e **Tipos principais**), revise este arquivo e o **SKILL.md** para manter parâmetros, retornos, tabelas e nomes de tipos alinhados.
+Ao atualizar o **README.md** (em especial §4 `createPaymentRequest`, §5 `getPaymentRequest`, §12.1–§12.2 pagamento automático incl. `TokenCredentials`, §13 contas de recebimento, **§13.6–§13.7 identificadores bancários**, **§14 jornada otimizada (`linkedJourney`)** e **Tipos principais**), revise este arquivo e o **SKILL.md** para manter parâmetros, retornos, tabelas e nomes de tipos alinhados.
