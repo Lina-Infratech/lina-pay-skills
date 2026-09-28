@@ -27,7 +27,7 @@ Esta Skill orienta a criação de páginas de e-commerce web com integração do
 Use esta Skill quando o usuário pedir:
 
 - integração de checkout/pagamento no front-end com Lina Pay;
-- **pagamento automático / recorrente** (`createAutomaticPaymentRequest`, consulta com **`getAutomaticPaymentRequest`**, credenciais **`TokenCredentials`** quando o Bearer já existir);
+- **pagamento automático / recorrente** (namespace `automaticPayments.createAutomaticPaymentRequest`, consulta com **`automaticPayments.getAutomaticPaymentRequest`**, credenciais **`TokenCredentials`** quando o Bearer já existir);
 - **contas de recebimento** do subtenant (`createReceivingAccount`, `listReceivingAccounts`, `getReceivingAccount`, `updateReceivingAccount`, `deleteReceivingAccount`);
 - **identificadores bancários (ISPB)** para formulários (`getBankIdentifiers`, `getBankIdentifier`);
 - criação de páginas de produto, carrinho e checkout em Next.js;
@@ -276,9 +276,11 @@ A página de retorno consome esse JSON (ou equivalente via Server Component) e r
 
 ---
 
-### 4. Pagamento automático / recorrente — `createAutomaticPaymentRequest(credentials, payload)`
+### 4. Pagamento automático / recorrente — `automaticPayments.createAutomaticPaymentRequest(credentials, payload)`
 
 Funcionalidade do módulo **`automatic-payments`** do SDK (`automatic-payments.controller.ts`, `automatic-payments.service.ts`, tipos e Zod em `automatic-payment.types` / `automatic-payment.utils`). Alinhamento detalhado: **`web-lina-pay-sdk/SKILL.md`** (método #12) e **`web-lina-pay-sdk/reference.md`** (§ *Pagamento automático / recorrente*).
+
+**⚠️ Import obrigatório via namespace:** `createAutomaticPaymentRequest` e `getAutomaticPaymentRequest` **não têm export individual** no pacote publicado — só existem como `automaticPayments.createAutomaticPaymentRequest(...)` e `automaticPayments.getAutomaticPaymentRequest(...)` (`import { automaticPayments } from "@lina-openx/web-lina-pay-sdk"`). Importar essas duas funções diretamente **não compila** (`TS2724`), mesmo que o README do SDK sugira o contrário — ver `web-lina-pay-sdk/SKILL.md` § *Distinções importantes*.
 
 **O que faz**
 
@@ -302,14 +304,14 @@ Funcionalidade do módulo **`automatic-payments`** do SDK (`automatic-payments.c
 Chamada no **servidor** (Server Action ou Route Handler), com credenciais em `process.env`:
 
 ```typescript
-import { createAutomaticPaymentRequest } from "@lina-openx/web-lina-pay-sdk";
+import { automaticPayments } from "@lina-openx/web-lina-pay-sdk";
 
 const credentials = {
   subtenantId: process.env.LINA_SUBTENANT_ID!,
   subtenantSecret: process.env.LINA_SUBTENANT_SECRET!,
 };
 
-const created = await createAutomaticPaymentRequest(credentials, {
+const created = await automaticPayments.createAutomaticPaymentRequest(credentials, {
   redirectUrl: "https://sua-loja.example/checkout/automatic/retorno",
   details: "Assinatura mensal — plano básico",
   canBeAutomaticallyRevoked: true,
@@ -374,9 +376,9 @@ const created = await createAutomaticPaymentRequest(credentials, {
 **Exemplo — ramo `sweeping` (limites periódicos mensais)**
 
 ```typescript
-import { createAutomaticPaymentRequest } from "@lina-openx/web-lina-pay-sdk";
+import { automaticPayments } from "@lina-openx/web-lina-pay-sdk";
 
-const created = await createAutomaticPaymentRequest(
+const created = await automaticPayments.createAutomaticPaymentRequest(
   {
     subtenantId: process.env.LINA_SUBTENANT_ID!,
     subtenantSecret: process.env.LINA_SUBTENANT_SECRET!,
@@ -423,7 +425,7 @@ const created = await createAutomaticPaymentRequest(
 
 ### 5. Contas de recebimento (`receiving-accounts`)
 
-API do SDK para **CRUD de contas bancárias de recebimento** do subtenant, documentada em **`web-lina-pay-sdk/SKILL.md`** (métodos #13–#17) e **`web-lina-pay-sdk/reference.md`** (§ *Contas de recebimento*).
+API do SDK para **CRUD de contas bancárias de recebimento** do subtenant, documentada em **`web-lina-pay-sdk/SKILL.md`** (métodos §13.1–§13.5) e **`web-lina-pay-sdk/reference.md`** (§ *Contas de recebimento*).
 
 **Implementação no pacote:** `receiving-accounts.controller.ts`, `receiving-accounts.service.ts`, tipos `receiving-accounts.types.ts`, Zod em `receiving-accounts.utils.ts`.
 
@@ -524,7 +526,7 @@ const removed = await deleteReceivingAccount(credentials, {
 
 ---
 
-### 6. Consulta de pagamento automático — `getAutomaticPaymentRequest(credentials, payload)`
+### 6. Consulta de pagamento automático — `automaticPayments.getAutomaticPaymentRequest(credentials, payload)`
 
 Funcionalidade **§12.2** do skill **`web-lina-pay-sdk`**: consulta o estado detalhado de uma solicitação de consentimento recorrente já criada com `createAutomaticPaymentRequest`, sem substituir o fluxo de callback com **`getPaymentRequest`** quando a UI white-label continuar usando a regra **SUCESSO** / **FALHA** por `payments[].status === "PAGO"`.
 
@@ -545,7 +547,7 @@ Funcionalidade **§12.2** do skill **`web-lina-pay-sdk`**: consulta o estado det
 ```typescript
 // app/api/automatic-payment-requests/[paymentRequestId]/route.ts
 import {
-  getAutomaticPaymentRequest,
+  automaticPayments,
   LinaPayError,
 } from "@lina-openx/web-lina-pay-sdk";
 import { NextResponse } from "next/server";
@@ -559,7 +561,7 @@ export async function GET(
     return NextResponse.json({ error: "missing paymentRequestId" }, { status: 400 });
   }
   try {
-    const data = await getAutomaticPaymentRequest(
+    const data = await automaticPayments.getAutomaticPaymentRequest(
       {
         subtenantId: process.env.LINA_SUBTENANT_ID!,
         subtenantSecret: process.env.LINA_SUBTENANT_SECRET!,
@@ -587,7 +589,7 @@ O SDK exporta **`TokenCredentials`**: `{ access_token: string }`. Nos métodos q
 
 **Escopo no pacote (conforme `web-lina-pay-sdk`)**
 
-- **`createAutomaticPaymentRequest`** e **`getAutomaticPaymentRequest`**
+- **`automaticPayments.createAutomaticPaymentRequest`** e **`automaticPayments.getAutomaticPaymentRequest`** (sem export individual — só via namespace)
 - **`createReceivingAccount`**, **`listReceivingAccounts`**, **`getReceivingAccount`**, **`updateReceivingAccount`**, **`deleteReceivingAccount`**
 - **`getBankIdentifiers`** e **`getBankIdentifier`**
 
@@ -597,7 +599,7 @@ O SDK exporta **`TokenCredentials`**: `{ access_token: string }`. Nos métodos q
 "use server";
 
 import {
-  getAutomaticPaymentRequest,
+  automaticPayments,
   type TokenCredentials,
 } from "@lina-openx/web-lina-pay-sdk";
 
@@ -606,7 +608,7 @@ export async function fetchAutomaticConsentDetail(
   paymentRequestId: string
 ) {
   const credentials: TokenCredentials = { access_token: accessToken };
-  return getAutomaticPaymentRequest(credentials, { paymentRequestId });
+  return automaticPayments.getAutomaticPaymentRequest(credentials, { paymentRequestId });
 }
 ```
 
@@ -616,7 +618,7 @@ export async function fetchAutomaticConsentDetail(
 
 ### 8. Identificadores bancários (ISPB) — `getBankIdentifiers` / `getBankIdentifier`
 
-Documentado em **`web-lina-pay-sdk/SKILL.md`** (métodos #18–#19) e **`reference.md`** (§ *Contas de recebimento* — identificadores). Endpoints **globais** sob a base `RECEIVING_ACCOUNTS` (`/api/v1/sub-tenants-accounts/.../bank-identifiers`), **sem** `:subTenantId` no path.
+Documentado em **`web-lina-pay-sdk/SKILL.md`** (métodos §13.6–§13.7) e **`reference.md`** (§ *Contas de recebimento* — identificadores). Endpoints **globais** sob a base `RECEIVING_ACCOUNTS` (`/api/v1/sub-tenants-accounts/.../bank-identifiers`), **sem** `:subTenantId` no path.
 
 | Função | Resumo |
 |--------|--------|
@@ -705,7 +707,7 @@ Quando esta Skill for acionada, seguir este fluxo:
 4. Construir interface com ShadCN-UI.
 5. Garantir tratamento de estado, erro, loading e sucesso.
 6. Implementar rota de callback com `getPaymentRequest`, regra SUCESSO/`PAGO` vs FALHA e UI ShadCN-UI.
-7. Quando houver recorrência: `createAutomaticPaymentRequest` (ramo `automatic` ou `sweeping`), callback com `paymentRequestId` + `getPaymentRequest`, textos legais e limites claros na UI; painéis que precisem do objeto completo: `getAutomaticPaymentRequest` (servidor) e, se aplicável, `TokenCredentials`.
+7. Quando houver recorrência: `automaticPayments.createAutomaticPaymentRequest` (ramo `automatic` ou `sweeping`; import via namespace `automaticPayments`, sem export individual), callback com `paymentRequestId` + `getPaymentRequest`, textos legais e limites claros na UI; painéis que precisem do objeto completo: `automaticPayments.getAutomaticPaymentRequest` (servidor) e, se aplicável, `TokenCredentials`.
 8. Quando houver cadastro de recebimento: CRUD com `createReceivingAccount` / `listReceivingAccounts` / `getReceivingAccount` / `updateReceivingAccount` / `deleteReceivingAccount` no servidor, UI admin com ShadCN e distinção `subTenantId` (URL) vs credenciais IAM; autocomplete de banco com `getBankIdentifiers` / `getBankIdentifier`.
 9. Garantir `createPaymentRequest` com `schedule` presente (`{}` se não houver agendamento), alinhado ao Zod do SDK.
 10. Sugerir testes e checklist de validação final.
@@ -716,5 +718,5 @@ Quando esta Skill for acionada, seguir este fluxo:
   [https://www.npmjs.com/package/@lina-openx/web-lina-pay-sdk](https://www.npmjs.com/package/@lina-openx/web-lina-pay-sdk)
 - Recomendação de skill:
   [https://github.com/Lina-Infratech/lina-pay-skills/blob/main/web-lina-pay-sdk/SKILL.md](https://github.com/Lina-Infratech/lina-pay-skills/blob/main/web-lina-pay-sdk/SKILL.md)
-- Tipagem e unions completas de pagamento automático: `web-lina-pay-sdk/reference.md` (§ *Pagamento automático / recorrente*), incluindo **`getAutomaticPaymentRequest`** e **`TokenCredentials`**.
+- Tipagem e unions completas de pagamento automático: `web-lina-pay-sdk/reference.md` (§ *Pagamento automático / recorrente*), incluindo **`automaticPayments.getAutomaticPaymentRequest`** e **`TokenCredentials`**. Ver também `web-lina-pay-sdk/SKILL.md` § *Distinções importantes* sobre o import obrigatório via namespace `automaticPayments`.
 - Contas de recebimento e identificadores bancários (DTOs, `BankIdentifier`, schemas): `web-lina-pay-sdk/reference.md` (§ *Contas de recebimento*).
