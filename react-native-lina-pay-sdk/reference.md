@@ -88,7 +88,7 @@ export interface LinaPayConfig {
 
 A função pública `configure` aceita `Partial<LinaPayConfig>` (ver `config.controller.ts` / `environment.ts`).
 
-**Defaults no código:** `DEFAULT_CONFIG` em `environment.ts` usa `https://iam.linaob.com.br` e `https://embedded-payment-manager.linaob.com.br`. O README exemplifica URLs de **homologação** (`*.hml.linaob.com.br`) e **produção** (`*.prod.linaob.com.br`); alinhe com o ambiente contratado.
+**Defaults no código:** `DEFAULT_CONFIG` em `environment.ts` usa `https://iam.linaob.com.br` e `https://embedded-payment-manager.linaob.com.br`. Homologação usa `*.hml.linaob.com.br`; produção usa os mesmos hosts sem `.hml` (`https://iam.linaob.com.br` e `https://embedded-payment-manager.linaob.com.br`). Não existe `*.prod.linaob.com.br`: se o README do SDK mostrar esse host, ignore.
 
 ---
 

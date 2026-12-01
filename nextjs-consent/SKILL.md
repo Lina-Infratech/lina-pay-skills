@@ -120,8 +120,8 @@ Configura as URLs base do SDK para diferentes ambientes.
 
 ```typescript
 configure({
-  iamBaseUrl: "https://iam.prod.linaob.com.br",
-  apiBaseUrl: "https://embedded-payment-manager.prod.linaob.com.br",
+  iamBaseUrl: "https://iam.linaob.com.br",
+  apiBaseUrl: "https://embedded-payment-manager.linaob.com.br",
 });
 ```
 
