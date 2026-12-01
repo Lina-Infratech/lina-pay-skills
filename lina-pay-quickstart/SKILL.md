@@ -39,7 +39,8 @@ Se algo não estiver nessas fontes, pergunte ao usuário.
 ## Regras
 
 - **Backend sempre.** Toda chamada à Lina roda no servidor. Nunca exponha `clientSecret` nem o token de acesso no navegador ou no app.
-- **Credenciais em variáveis de ambiente:** `LINA_CLIENT_ID`, `LINA_CLIENT_SECRET`, `LINA_SUBTENANT_ID`, `LINA_BASE_URL` e `LINA_TOKEN_URL`. Adicione as variáveis ao arquivo de exemplo de env com valores vazios. Nunca escreva valores no código nem em commits.
+- **Credenciais em variáveis de ambiente:** `LINA_CLIENT_ID`, `LINA_CLIENT_SECRET`, `LINA_SUBTENANT_ID`, `LINA_BASE_URL`, `LINA_TOKEN_URL` e `LINA_REDIRECT_URI`. Adicione as variáveis ao arquivo de exemplo de env com valores vazios. Nunca escreva valores no código nem em commits.
+- **`redirectUri` em domínio cadastrado.** O `LINA_REDIRECT_URI` precisa ser HTTPS, em um domínio cadastrado na Lina para o sub-tenant ([Adicionar um domínio](https://docs.linaopenx.com.br/docs/subtenants/add-domain)). Por isso o retorno não chega a um projeto que só roda em `localhost`: nesse caso, use um domínio já cadastrado e confirme o pagamento consultando o status pelo `id`.
 - **Sandbox por padrão.** Pergunte antes de rodar qualquer coisa em produção: lá, um pagamento aprovado move dinheiro de verdade.
 - **Plano antes do código.** Analise o projeto (linguagem, framework, onde fica o backend) e mostre o plano antes de escrever.
 
@@ -64,42 +65,49 @@ As credenciais são diferentes por ambiente. Por padrão, o cliente recebe só a
 
 Recomende o **portal white label** quando o usuário não tiver um motivo claro para controlar cada tela.
 
-## Passo comum: token
+## Token (passo 1 dos dois kits)
 
 `POST {LINA_TOKEN_URL}` com `Content-Type: application/x-www-form-urlencoded` e
 `grant_type=client_credentials`, `client_id`, `client_secret`. Use o `access_token` como
 `Authorization: Bearer`. O token expira em poucos minutos (`expires_in`): guarde em cache e renove antes de
 expirar ou ao receber `401`.
 
+A numeração abaixo é a mesma das páginas dos kits.
+
 ## Kit 1 — jornada própria pela API
 
-1. **Participantes:** `GET /api/v1/open-integration/participants/registered` com o header `subTenantId`.
+1. **Token:** veja acima.
+2. **Participantes:** `GET /api/v1/open-integration/participants/registered` com o header `subTenantId`.
    O pagador escolhe o banco; guarde `OrganisationId` e o `AuthorisationServerId` do servidor de
    autorização escolhido. Um banco pode ter mais de um servidor (pessoa física e jurídica, por exemplo).
-2. **Conta do recebedor:** `POST /api/v1/pix/details` com `{ "pixKey": "..." }`. O `data.account` traz
+3. **Conta do recebedor:** `POST /api/v1/pix/details` com `{ "pixKey": "..." }`. O `data.account` traz
    nome, documento, ISPB, agência, conta e tipo de conta do recebedor.
-3. **Consentimento:** `POST /api/v1/open-integration/consents` com `organisationId`,
+4. **Consentimento:** `POST /api/v1/open-integration/consents` com `organisationId`,
    `authorisationServerId` e `payment` (`details`, `externalId`, `redirectUri`, `cpfCnpj` do pagador,
-   `value` e `creditor`). O `creditor` usa os dados do passo 2 (`name`, `personType`, `cpfCnpj`,
+   `value` e `creditor`). O `creditor` usa os dados do passo 3 (`name`, `personType`, `cpfCnpj`,
    `accountNumber`, `accountIssuer`, `accountIspb`, `accountType`) **e precisa do `accountPixKey`**.
    A resposta traz `data.id` (o pedido de pagamento) e `data.redirectUrl` (o link do banco).
-4. **Aprovação:** envie o pagador ao `redirectUrl`. O banco devolve para o `redirectUri` com
-   `?paymentLinkId=<id>`, o mesmo `id` do passo 3.
-5. **Status:** `GET /api/v1/payments/requests/{id}`. Veja a tabela de status abaixo.
+5. **Aprovação:** envie o pagador ao `redirectUrl`. O banco devolve para o `redirectUri` com
+   `?paymentLinkId=<id>`, o mesmo `id` do passo 4.
+6. **Status:** `GET /api/v1/payments/requests/{id}`. Veja a tabela de status abaixo.
 
 ## Kit 2 — portal white label
 
-1. **Pagamento:** `POST /api/v1/payments` com `redirectUri`, `value`, `details`, `externalId`, `cpfCnpj`
+1. **Token:** veja acima.
+2. **Pagamento:** `POST /api/v1/payments` com `redirectUri`, `value`, `details`, `externalId`, `cpfCnpj`
    de quem autoriza e `creditor` (`name`, `personType`, `cpfCnpj`, `accountNumber`, `accountIssuer`,
    `accountIspb`, `accountType`). Em pagamento de empresa, envie o CPF do representante em `cpfCnpj` e o
    CNPJ em `businessCnpj`. A resposta (`201`) traz `data.id` e `data.redirectUrl` do portal.
-2. **Portal:** redirecione o navegador do pagador para o `redirectUrl`. Escolha do banco, consentimento e
+   Aqui o `accountPixKey` é **opcional**, ao contrário do consentimento do Kit 1. Se os dados do
+   `creditor` vieram de uma busca pela chave Pix, pode enviar a mesma chave em `accountPixKey`.
+3. **Portal:** redirecione o navegador do pagador para o `redirectUrl`. Escolha do banco, consentimento e
    JSR ficam com a Lina: não construa essas telas.
-3. **Retorno:** o portal devolve para o `redirectUri` com `?paymentLinkId=<id>`, o mesmo `id` do passo 1.
+4. **Retorno:** o portal devolve para o `redirectUri` com `?paymentLinkId=<id>`, o mesmo `id` do passo 2.
    Trate parâmetro ausente, retorno duplicado e pagador que fecha a aba.
-4. **Status:** `GET /api/v1/payments/requests/{id}`.
+5. **Status:** `GET /api/v1/payments/requests/{id}`.
 
-Se o usuário só tiver a chave Pix do recebedor, use o passo 2 do Kit 1 para obter os dados da conta.
+Se o usuário só tiver a chave Pix do recebedor, use o passo 3 do Kit 1 (`POST /api/v1/pix/details`) para
+obter os dados da conta.
 
 ## Status do pedido
 
